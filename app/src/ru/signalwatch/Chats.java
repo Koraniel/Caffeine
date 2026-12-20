@@ -68,6 +68,23 @@ final class Chats {
         String alias=d.getString("alias","");
         return alias.isEmpty()?d.getString("title","Проверка сигнала").split("  ·  ")[0]:alias;
     }
+    static String accountName(SharedPreferences root,long owner,String source){
+        String custom=root.getString("accountAlias:"+owner,"");
+        if(!custom.isEmpty())return custom;
+        // Both existing installations and incoming updates store the full Telegram label.
+        String suffix="  ·  "+owner;
+        if(!source.endsWith(suffix))return source;
+        String name=source.substring(0,source.length()-suffix.length());
+        int at=name.lastIndexOf("  @");
+        return (at>0?name.substring(0,at):name).trim();
+    }
+    static void renameAccount(SharedPreferences root,long owner,String input){
+        String name=input.trim();
+        if(owner<=0||name.length()>48)return;
+        String key="accountAlias:"+owner;
+        if(name.isEmpty())root.edit().remove(key).apply();
+        else root.edit().putString(key,name).apply();
+    }
     static void switchAccount(Context c,long owner,boolean on,long since){
         for(String key:keys(c)){
             SharedPreferences d=get(c,key);

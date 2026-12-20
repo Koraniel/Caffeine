@@ -27,13 +27,13 @@ public class Tick extends BroadcastReceiver {
         String identity=Chats.get(c,route).getBoolean("legacy",false)?""+id:Rules.alarm(route,id);
         return getBroadcast(c,step,new Intent(c,Tick.class).setAction(identity).putExtra("route",route).putExtra("step",step),FLAG_IMMUTABLE|FLAG_UPDATE_CURRENT);
     }
-    static Notification notice(Context c,int phase,long id){
+    static Notification notice(Context c,int phase,boolean direct){
         boolean ring=phase>0;
-        boolean alreadyVisible=ring&&(Dashboard.visible()||Ring.showing)&&!c.getSystemService(KeyguardManager.class).isKeyguardLocked();
+        boolean alreadyVisible=ring&&direct;
         PendingIntent pi=open(c,ring?Ring.class:Main.class);
         Notification.Builder b=new Notification.Builder(c,alreadyVisible?"waiting":ring?"alarm":"message")
           .setSmallIcon(R.drawable.icon).setContentTitle(phase>=2?Texts.pick(c,"Будильник с задачей","Alarm with puzzle"):phase==1?Texts.pick(c,"Будильник Caffeine","Caffeine alarm"):Texts.pick(c,"Важное сообщение","Important message"))
-          .setContentText(ring?Texts.pick(c,"Нажмите, чтобы открыть экран звонка","Tap to open the alarm"):Texts.pick(c,"Ожидается подтверждение","Awaiting confirmation"))
+          .setContentText(ring?Texts.pick(c,"Нажмите, чтобы открыть будильник","Tap to open the alarm"):Texts.pick(c,"Ожидается подтверждение","Awaiting confirmation"))
           .setCategory(ring?Notification.CATEGORY_ALARM:Notification.CATEGORY_MESSAGE)
           .setOngoing(true).setVisibility(Notification.VISIBILITY_PUBLIC).setContentIntent(pi);
         if(ring&&!alreadyVisible)b.setFullScreenIntent(pi,true);
@@ -67,7 +67,7 @@ public class Tick extends BroadcastReceiver {
         if(!nm(c).areNotificationsEnabled())return;
         boolean scheduled=plan.alarms&&am(c).canScheduleExactAlarms();
         if(plan.notify){
-            Notification n=notice(c,0,0);
+            Notification n=notice(c,0,false);
             if(!scheduled)n.flags&=~Notification.FLAG_ONGOING_EVENT;
             nm(c).notify(route,1,n);bell(c);
         }
@@ -147,6 +147,6 @@ public class Tick extends BroadcastReceiver {
         catch(RuntimeException ex){d.edit().putBoolean("retrySchedule",true).apply();}
         if(at!=0)nm(c).notify(route,1,waiting(c));else nm(c).cancel(route,1);
         try{c.startForegroundService(new Intent(c,Sound.class));}
-        catch(RuntimeException ex){nm(c).notify(route,1,notice(c,plan.kind(step)==0?1:2,id));d.edit().putString("log",Texts.pick(c,"Ошибка звука","Audio error")).apply();}
+        catch(RuntimeException ex){nm(c).notify(route,1,notice(c,plan.kind(step)==0?1:2,false));d.edit().putString("log",Texts.pick(c,"Ошибка звука","Audio error")).apply();}
     }
 }

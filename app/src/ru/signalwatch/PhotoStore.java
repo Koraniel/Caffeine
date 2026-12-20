@@ -34,6 +34,10 @@ final class PhotoStore {
             }catch(IllegalArgumentException invalid){e.remove("photo").remove("photoAfter").apply();}
         }
         String path=d.getString("portrait","");
+        if(!path.isEmpty()&&!file(c,key).isFile()){
+            d.edit().remove("portrait").remove("photoAfter").remove("photoState").apply();
+            return "";
+        }
         return path.isEmpty()?"":"https://caffeine.invalid/portrait/"+path;
     }
 }

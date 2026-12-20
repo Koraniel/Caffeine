@@ -96,6 +96,16 @@ abstract class Editors extends Pages {
             tap(head,()->avatar(c));space(head,floorDp(6));put(head,center(lines(txt(t("Изменить аватар","Change avatar"),13,gold,true),18.46f)));
             space(head,floorDp(6));put(head,center(h2(name(c))));space(head,floorDp(6));center(small(head,c.optString("account")));
             gap(l,11);LinearLayout info=cardBody(l);
+            if(has("importPhotos")&&!has("lab")&&!c.optBoolean("fixed")){
+                String status=switch(c.optString("photoState")){
+                    case "loading" -> t("Загружаю фото…","Loading photo…");
+                    case "limited" -> t("Telegram просит подождать. Повторю позже.","Telegram requested a pause. Will retry later.");
+                    case "empty" -> t("Боту недоступно фото. Нажми на аватар, чтобы повторить.","No photo available to the bot. Tap the avatar to retry.");
+                    case "error" -> t("Не удалось загрузить фото. Попробую ещё раз.","Photo download failed. Will retry.");
+                    default -> !has("online")?t("Жду подключения к Telegram","Waiting for Telegram"):"";
+                };
+                if(!status.isEmpty())center(note(head,status));
+            }
             String alias=t("Имя контакта","Contact name");
             option(info,ic_chat,alias,c.optString("alias").isEmpty()?t("Как в Telegram","Use Telegram name"):name(c),()->{
                 Panel q=sheet(alias);EditText e=field(q.body,name(c),alias,false,64);
@@ -117,7 +127,7 @@ abstract class Editors extends Pages {
     }
     void avatar(JSONObject c){
         Panel p=sheet(t("Аватар","Avatar"));String key=c.optString("key");
-        if(has("importPhotos"))btn(p.body,t("Фото Telegram","Telegram photo")+(c.optString("photo").isEmpty()?t(" · если доступно"," · if available"):""),c.optBoolean("fixed")?0:1,()->{up();command("avatar","key",key,"cup",-1);});
+        if(has("importPhotos"))btn(p.body,c.optBoolean("fixed")?t("Фото Telegram","Telegram photo"):t("Обновить фото из Telegram","Refresh Telegram photo"),c.optBoolean("fixed")?0:1,()->{up();command("avatar","key",key,"cup",-1);});
         else note(p.body,t("Импорт из Telegram выключен в настройках.","Photo import is disabled in settings."));
         int[] colors={0xffffd4a1,0xffbce2cc,0xffffdf92,0xffc6dff6,0xffffc9d3,0xffcbd1fc,0xffe3cff8,0xffffbd94,0xffc5e6e3,0xfff4d4b5};
         for(int r=0;r<2;r++){

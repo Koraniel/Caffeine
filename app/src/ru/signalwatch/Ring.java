@@ -27,7 +27,7 @@ public class Ring extends Screen {
         Plan plan=plan(prefs);kind=plan.kind(phase);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         boolean locked=getSystemService(android.app.KeyguardManager.class).isKeyguardLocked();
-        String label=locked?Texts.pick(this,"Важное сообщение","Important message"):Chats.display(prefs);
+        String label=locked?Texts.pick(this,"Важное сообщение","Important message"):Chats.TEST.equals(route)?Texts.pick(this,"Проверка сигнала","Test alarm"):Chats.display(prefs);
         String caption=Texts.pick(this,"Сигнал ","Alert ")+phase+"   ·   "+plan.minute(phase)+(prefs.getBoolean("test",false)?Texts.pick(this," сек"," sec"):Texts.pick(this," мин"," min"));
         String tip=kind==0?Texts.pick(this,"Заглушить сигнал","Silence this alert"):kind==1?Texts.pick(this,"Дальше — три примера","Next — three math problems"):Texts.pick(this,"Дальше — ввод слов","Next — enter words");
         if(!locked&& !Lab.active(this))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);

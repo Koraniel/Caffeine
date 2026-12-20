@@ -23,17 +23,25 @@ public class Sound extends Service {
             stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return;
         }
         SharedPreferences d=Chats.get(this,key);
-        startForeground(2,notice(this,plan(d).kind(d.getInt("phase",1))==0?1:2,d.getLong("id",0)));
+        int kind=plan(d).kind(d.getInt("phase",1))==0?1:2;
+        // Ring also turns the screen on. Avoid racing it with a second, system launch.
+        boolean direct=Ring.showing||Dashboard.visible()||android.provider.Settings.canDrawOverlays(this);
+        startForeground(2,notice(this,kind,direct));
         String token=key+"@"+d.getLong("id",0)+":"+d.getInt("phase",0);
         if(!visible.equals(token)){
             visible=token;
-            if(Dashboard.visible()||android.provider.Settings.canDrawOverlays(this)){
+            if(direct&&!Ring.showing){
                 try{
                     Intent face=new Intent(this,Ring.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                    if(Dashboard.visible())Dashboard.foreground.open(face);else startActivity(face);
+                    if(Dashboard.visible())Dashboard.foreground.startActivity(face);else startActivity(face);
                 }catch(RuntimeException ignored){}
             }
         }
+        // Android can silently reject a background activity launch. Only then
+        // promote the quiet service notification to a heads-up alarm.
+        if(direct&&!Ring.showing)handler.postDelayed(()->{
+            if(!Ring.showing&&key.equals(Chats.sounding(this)))startForeground(2,notice(this,kind,false));
+        },1200);
         handler.postDelayed(this::sync,Math.max(1,d.getLong("until",0)-System.currentTimeMillis()));
         if(player==null){
             try{

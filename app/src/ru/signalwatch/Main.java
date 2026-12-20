@@ -167,7 +167,12 @@ public final class Main extends Editors {
             for(JSONObject c:all)if(c.optString("owner").equals(owner)&&!c.optString("key").equals("test"))group.add(c);
             if(group.isEmpty())continue;
             space(l,floorDp(a1==accounts.get(0)?14:18));LinearLayout r=put(l,row());
-            String label=has("lab")&&owner.equals("101")?t("Рабочий","Work"):has("lab")&&owner.equals("102")?t("Личный","Personal"):a1.optString("name");
+            String label=a1.optString("name");
+            if(has("lab")&&a1.optString("alias").isEmpty()){
+                if(owner.equals("101"))label=t("Рабочий","Work");
+                if(owner.equals("102"))label=t("Личный","Personal");
+            }
+            tap(r,()->renameAccount(a1));
             eyebrow(r,label);int enabled=0;for(JSONObject c:group)if(c.optBoolean("on"))enabled++;
             int how=enabled;icon(r,ic_power,19,44,how==0?0xffb59b89:gold,label,()->bulk(a1,how,group.size()));
             rule(l,line);

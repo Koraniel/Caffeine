@@ -94,7 +94,7 @@ abstract class Dashboard extends Activity {
                 long owner=d.getLong("owner",0);
                 if(!test)accounts.put(owner,d.getString("account",""));
                 JSONObject row=new JSONObject().put("key",key).put("name",d.getString("title",Texts.pick(this,"Проверка сигнала","Test alarm")))
-                    .put("owner",""+owner).put("account",Lab.active(this)&&owner<=102?Texts.status(this,d.getString("account","")):d.getString("account","")).put("on",d.getBoolean("on",false))
+                    .put("owner",""+owner).put("on",d.getBoolean("on",false))
                     .put("configured",d.contains("custom")||d.contains("on")).put("cfg",config(this,d)).put("id",d.getLong("id",0)).put("next",d.getLong("next",0))
                     .put("step",d.getInt("phase",0)).put("quiet",d.getInt("quiet",0)).put("until",d.getLong("until",0))
                     .put("ends",d.getLong("ends",0)).put("snap",d.getString("snapshot",Plan.DEFAULT))
@@ -103,7 +103,8 @@ abstract class Dashboard extends Activity {
                     row.put("useHours",d.getBoolean("useHours",false)).put("hours",d.getString("hours",""));
                     row.put("alias",d.getString("alias","")).put("cup",Portraits.cup(this,key))
                        .put("fixed",d.getBoolean("manualCup",false)).put("photo",Portraits.enabled(this)?PhotoStore.image(this,key,d):"");
-                    Portraits.load(this,key);
+                    checkAfter=Math.min(checkAfter,Portraits.load(this,key));
+                    row.put("photoState",Portraits.state(key,d));
                 }
                 contacts.put(row);
             }
@@ -120,8 +121,19 @@ abstract class Dashboard extends Activity {
                 if(!value.isEmpty()&&accounts.containsKey(Long.valueOf(value)))ordered.add(Long.valueOf(value));
             }
             ordered.addAll(accounts.keySet());
-            for(long id:ordered)owners.put(new JSONObject().put("key",""+id).put("name",Lab.active(this)&&id<=102?Texts.status(this,accounts.get(id)):accounts.get(id))
-              .put("auto",prefs.contains("auto:"+id)));
+            for(long id:ordered){
+                String source=accounts.get(id);
+                if(Lab.active(this)&&id<=102)source=Texts.status(this,source);
+                String display=Chats.accountName(prefs,id,source);
+                if(display.isEmpty())display=pick("Аккаунт ","Account ")+(owners.length()+1);
+                accounts.put(id,display);
+                owners.put(new JSONObject().put("key",""+id).put("name",display)
+                    .put("alias",prefs.getString("accountAlias:"+id,"")).put("auto",prefs.contains("auto:"+id)));
+            }
+            for(int i=0;i<contacts.length();i++){
+                JSONObject row=contacts.getJSONObject(i);
+                row.put("account",accounts.getOrDefault(row.optLong("owner"),""));
+            }
             j.put("template",Chats.defaultMode(prefs)).put("importPhotos",Portraits.enabled(this)).put("overlay",Settings.canDrawOverlays(this));
             AudioManager audio=getSystemService(AudioManager.class);
             j.put("chats",contacts).put("accounts",owners).put("pending",pending)
@@ -208,6 +220,7 @@ abstract class Dashboard extends Activity {
                 if(bot.startsWith("@")){
                     getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("Telegram",bot));
                 }break;}
+            case "renameAccount":Chats.renameAccount(prefs,owner,j.getString("name"));break;
             case "rename":
                 if(d!=null){String value=j.getString("name").trim();if(value.length()<=64)d.edit().putString("alias",value).apply();}break;
             case "photoImport":Portraits.toggle(this,j.getBoolean("enabled"));break;
@@ -215,7 +228,7 @@ abstract class Dashboard extends Activity {
                 if(d!=null){
                     int cup=j.getInt("cup");
                     if(cup>=0&&cup<10)d.edit().putInt("cup",cup).putBoolean("manualCup",true).apply();
-                    else if(cup==-1)d.edit().putBoolean("manualCup",false).remove("photoAfter").apply();
+                    else if(cup==-1)d.edit().putBoolean("manualCup",false).remove("photoAfter").remove("photoState").apply();
                 }break;
             case "bulk":
                 if(owner<=0)return;
@@ -231,6 +244,7 @@ abstract class Dashboard extends Activity {
                 Chats.switchAccount(this,owner,turnOn,now);
                 if(!turnOn)for(String route:Chats.keys(this))if(Chats.get(this,route).getLong("owner",0)==owner)nm(this).cancel(route,1);
                 break;
+            case "appInfo":open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName())));break;
             case "overlay":open(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:"+getPackageName())));break;
             case "fake":case "reply":Lab.event(this,d,op.equals("reply"));break;
             case "resetDemo":

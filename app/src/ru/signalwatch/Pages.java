@@ -111,7 +111,7 @@ abstract class Pages extends NativeBase {
         option(l,ic_globe,t("Язык приложения","App language"),language(s("language")),this::languages);
         option(l,ic_cup,t("Иконка приложения","App icon"),iconName(s("iconMode")),this::icons);
         option(l,ic_clock,t("Формат времени","Time format"),format(n("format")),this::formats);
-        option(l,ic_people,t("Аккаунты","Accounts"),t("Добавление и порядок · ","Add and reorder · ")+list("accounts").size(),this::accounts);
+        option(l,ic_people,t("Аккаунты","Accounts"),t("Названия и порядок · ","Names and order · ")+list("accounts").size(),this::accounts);
         option(l,ic_send,s("botName"),!has("bot")?t("Подключи личного бота","Connect your bot"):has("poll")?s("status"):t("На паузе","Paused"),this::telegram);
         option(l,ic_moon,t("Работа в фоне","Background activity"),has("poll")?t("Автозапуск после разблокировки","Start after unlock"):t("Наблюдение приостановлено","Monitoring paused"),this::background);
         String photos=t("Фото из Telegram","Telegram photos");
@@ -126,8 +126,10 @@ abstract class Pages extends NativeBase {
         section(l,t("Доступ","Permissions"));
         for(String[] a:new String[][]{{"notify","Уведомления","Notifications"},{"exact","Точные будильники","Exact alarms"},{"full","На заблокированном экране","Lock screen"},{"battery","Без ограничений батареи","Unrestricted battery use"},{"overlay","Поверх других приложений","Display over other apps"}}){
             boolean overlay=a[0].equals("overlay");
-            String hint=overlay?t("Для показа сигнала поверх другого приложения","Open the alarm over another app"):"";
-            item(l,0,t(a[1],a[2]),hint,has(a[0])?mark():txt(t("Разрешить →","Allow →"),15,cream,false),()->command(a[0]))
+            String hint=overlay?t("Автоматически открывать экран будильника","Open the alarm screen automatically"):"";
+            item(l,0,t(a[1],a[2]),hint,has(a[0])?mark():txt(t("Разрешить →","Allow →"),15,cream,false),()->{
+                    if(overlay)alarmAccess();else command(a[0]);
+                })
                 .setMinimumHeight(dp(66)-border());
             rule(l,thin);
         }
@@ -135,6 +137,26 @@ abstract class Pages extends NativeBase {
         gap(l,40);
         center(lines(small(l,"Caffeine · "+getStringVersion()),20)).setLetterSpacing(.3f/13);
         gap(l,6);
+    }
+    void alarmAccess(){
+        Panel panel=sheet(t("Экран будильника","Alarm screen"));
+        LinearLayout l=panel.body;
+        panel.refresh=()->{
+            l.removeAllViews();
+            boolean granted=has("overlay");
+            copy(l,t("Когда ты в другом приложении, Caffeine откроет будильник со свайпом. Обычные сообщения останутся уведомлениями.","While you use another app, Caffeine opens the swipe-to-dismiss alarm. Regular messages stay in notifications."));
+            gap(l,12);
+            item(l,ic_bell,t("Поверх других приложений","Display over other apps"),granted?t("Разрешено","Allowed"):t("Выбери Caffeine и включи доступ","Choose Caffeine and allow access"),granted?mark():null,()->command("overlay"));
+            rule(l,divider);
+            item(l,ic_moon,t("На заблокированном экране","Lock screen"),has("full")?t("Разрешено","Allowed"):t("Разреши полноэкранные уведомления","Allow full-screen notifications"),has("full")?mark():null,()->command("full"));
+            if(!granted){
+                gap(l,14);
+                put(l,h3(t("Переключатель недоступен?","Switch disabled?")));
+                note(l,t("Нажми на выключенный переключатель в Android и закрой предупреждение. Открой сведения о приложении → ⋮ → «Разрешить запрещённые настройки». Подтверди действие и вернись сюда, чтобы включить показ поверх приложений.","Tap the disabled switch in Android and close the warning. Open App info → ⋮ → Allow restricted settings. Confirm, then return here to enable Display over other apps."));
+                btn(l,t("Сведения о приложении","Open app info"),0,()->command("appInfo"));
+            }
+        };
+        panel.refresh.run();
     }
     String getStringVersion(){
         try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
@@ -211,7 +233,7 @@ abstract class Pages extends NativeBase {
         p.refresh=()->{
             p.body.removeAllViews();
             if(list("accounts").isEmpty())copy(p.body,t("Подключи первый аккаунт Telegram.","Connect your first Telegram account."));
-            else note(p.body,t("Потяни за две полоски справа. Этот порядок будет в чатах и при выборе аккаунта.","Drag the two bars on the right to reorder accounts in chats and in the account picker."));
+            else note(p.body,t("Нажми на название, чтобы изменить его. Потяни за полоски справа, чтобы изменить порядок.","Tap a name to edit it. Drag the bars on the right to reorder accounts."));
             LinearLayout rows=put(p.body,col());
             for(JSONObject a:list("accounts")){
                 String key=a.optString("key");int count=0;
@@ -219,7 +241,7 @@ abstract class Pages extends NativeBase {
                 ImageView handle=pic(ic_grip,24,gold);pad(handle,12,12);handle.setTag(48);
                 handle.setContentDescription(t("Перетащи","Drag"));
                 int position=rows.getChildCount()+1;
-                LinearLayout r=item(rows,0,a.optString("name"),plural(count),handle,null);r.setTag(key);
+                LinearLayout r=item(rows,0,a.optString("name"),plural(count),handle,()->renameAccount(a));r.setTag(key);
                 r.addView(txt(""+position,13,grey,true),0,new LinearLayout.LayoutParams(dp(20),-2));
                 r.setBackground(card());r.setMinimumHeight(dp(62));r.setPadding(dp(15),dp(6),dp(5),dp(6));
                 ((LinearLayout.LayoutParams)r.getLayoutParams()).topMargin=dp(11);
@@ -261,6 +283,18 @@ abstract class Pages extends NativeBase {
             int space=Math.max(dp(8),(int)((r-x-dp(31)-add.getPaint().measureText(add.getText().toString()))/2));
             if(v.getPaddingLeft()!=space)v.setPadding(space,dp(11),space,dp(11));
         });
+    }
+    void renameAccount(JSONObject account){
+        String title=t("Название аккаунта","Account name");
+        Panel panel=sheet(title);
+        String alias=account.optString("alias");
+        EditText edit=field(panel.body,alias,account.optString("name"),false,48);
+        note(panel.body,t("Только в Caffeine. Оставь поле пустым, чтобы использовать имя из Telegram.","Only in Caffeine. Leave blank to use the Telegram name."));
+        Runnable save=()->{
+            String value=edit.getText().toString().trim();
+            up();command("renameAccount","owner",account.optString("key"),"name",value);
+        };
+        done(edit,save);panel.ok(t("Сохранить","Save"),save);focus(edit);edit.selectAll();
     }
     void newAccount(){
         Panel p=sheet(t("Добавить аккаунт","Add account"));
