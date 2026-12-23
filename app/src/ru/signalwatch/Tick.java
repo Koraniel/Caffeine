@@ -45,6 +45,7 @@ public class Tick extends BroadcastReceiver {
             .setContentIntent(open(c,Main.class)).build();
     }
     static String config(Context c,SharedPreferences d){
+        if(!d.contains("on")&&!d.contains("custom"))return Chats.defaultMode(p(c));
         return d.getString("custom",p(c).getString("plan",Plan.DEFAULT));
     }
     static Plan plan(SharedPreferences d){return new Plan(d.getString("snapshot",Plan.DEFAULT));}
@@ -52,11 +53,28 @@ public class Tick extends BroadcastReceiver {
         if(at!=0)am(c).setAlarmClock(new AlarmManager.AlarmClockInfo(at,open(c,Main.class)),action(c,route,step,d.getLong("id",0)));
         d.edit().putLong("next",at).putInt("scheduled",at==0?0:step).remove("retrySchedule").commit();
     }
-    static void bell(Context c){
+    static void setLevel(MediaPlayer player,int percent){
+        float gain=percent/100f;
+        player.setVolume(gain,gain);
+    }
+    private static MediaPlayer bell;
+    private static String bellRoute;
+    static void stopBell(String route){
+        if(bell!=null&&(route==null||route.equals(bellRoute))){
+            bell.release();bell=null;bellRoute=null;
+        }
+    }
+    static void bell(Context c,String route,Plan mode){
+        if(mode.notificationVolume==0)return;
+        stopBell(null);
         try{
-            MediaPlayer bell=MediaPlayer.create(c,R.raw.bell,alarmAudio,AudioManager.AUDIO_SESSION_ID_GENERATE);
-            if(bell!=null){bell.setOnCompletionListener(MediaPlayer::release);bell.start();}
-        }catch(RuntimeException ignored){}
+            bell=Tones.player(c,false,mode.notificationTone,true);
+            if(bell==null)return;
+            bellRoute=route;
+            setLevel(bell,mode.notificationVolume);
+            bell.setOnCompletionListener(p->{if(p==bell)stopBell(route);});
+            bell.start();
+        }catch(RuntimeException ignored){stopBell(route);}
     }
     static void start(Context c,String route){
         boolean test=route.equals(Chats.TEST)||Lab.active(c);
@@ -69,7 +87,7 @@ public class Tick extends BroadcastReceiver {
         if(plan.notify){
             Notification n=notice(c,0,false);
             if(!scheduled)n.flags&=~Notification.FLAG_ONGOING_EVENT;
-            nm(c).notify(route,1,n);bell(c);
+            nm(c).notify(route,1,n);bell(c,route,plan);
         }
         if(!scheduled){
             if(plan.alarms)d.edit().putString("log",Texts.pick(c,"Разрешите точные будильники","Allow exact alarms")).apply();
@@ -115,6 +133,7 @@ public class Tick extends BroadcastReceiver {
         }
     }
     static void clear(Context c,String route,String reason){
+        stopBell(route);
         SharedPreferences d=Chats.get(c,route);
         long id=d.getLong("id",0);
         int next=d.getInt("scheduled",0);
@@ -146,6 +165,7 @@ public class Tick extends BroadcastReceiver {
         try{schedule(c,route,d,step+1,at);}
         catch(RuntimeException ex){d.edit().putBoolean("retrySchedule",true).apply();}
         if(at!=0)nm(c).notify(route,1,waiting(c));else nm(c).cancel(route,1);
+        stopBell(route);
         try{c.startForegroundService(new Intent(c,Sound.class));}
         catch(RuntimeException ex){nm(c).notify(route,1,notice(c,plan.kind(step)==0?1:2,false));d.edit().putString("log",Texts.pick(c,"Ошибка звука","Audio error")).apply();}
     }

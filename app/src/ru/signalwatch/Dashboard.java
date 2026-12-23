@@ -1,7 +1,6 @@
 package ru.signalwatch;
 import android.app.*;
 import android.content.*;
-import android.media.AudioManager;
 import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
@@ -10,7 +9,7 @@ import java.util.*;
 import org.json.*;
 import static ru.signalwatch.Tick.*;
 
-abstract class Dashboard extends Activity {
+abstract class Dashboard extends UiControls {
     static Dashboard foreground;
     static boolean visible(){return foreground!=null;}
     SharedPreferences prefs;
@@ -135,7 +134,6 @@ abstract class Dashboard extends Activity {
                 row.put("account",accounts.getOrDefault(row.optLong("owner"),""));
             }
             j.put("template",Chats.defaultMode(prefs)).put("importPhotos",Portraits.enabled(this)).put("overlay",Settings.canDrawOverlays(this));
-            AudioManager audio=getSystemService(AudioManager.class);
             j.put("chats",contacts).put("accounts",owners).put("pending",pending)
               .put("def",prefs.getInt("default",1)).put("words",prefs.getInt("words",3)).put("lang",prefs.getInt("language",0))
               .put("bot",prefs.contains("botKey")).put("poll",prefs.getBoolean("poll",false)).put("online",Telegram.online)
@@ -144,8 +142,7 @@ abstract class Dashboard extends Activity {
               .put("boot",prefs.getLong("autoTime",0)).put("reason",prefs.getString("autoReason","")).put("warning",Texts.status(this,prefs.getString("resumeError","")))
               .put("cpu",prefs.getBoolean("keepCpu",true)).put("battery",getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()))
               .put("notify",nm(this).areNotificationsEnabled()).put("exact",am(this).canScheduleExactAlarms()).put("full",nm(this).canUseFullScreenIntent())
-              .put("channel",nm(this).getNotificationChannel(Watch.CHANNEL).getImportance()!=0)
-              .put("volume",audio.getStreamVolume(4)+" / "+audio.getStreamMaxVolume(4));
+              .put("channel",nm(this).getNotificationChannel(Watch.CHANNEL).getImportance()!=0);
             if(Lab.active(this))j.put("lab",true).put("online",true).put("bot",true).put("poll",true)
                 .put("botName",Texts.pick(this,"Демо на Android","Android demo")).put("status",Texts.pick(this,"Тестовые данные на эмуляторе","Sample data on the emulator"));
             data=j;prev=stamp;sentCheck=checked;
@@ -261,6 +258,7 @@ abstract class Dashboard extends Activity {
                 break;
             case "disable":case "delete":
                 if(d==null)return;
+                stopBell(key);
                 if(op.equals("delete"))Chats.drop(this,key);
                 else{if(d.contains("id"))clear(this,key,"");d.edit().putBoolean("on",false).apply();}
                 nm(this).cancel(key,1);break;

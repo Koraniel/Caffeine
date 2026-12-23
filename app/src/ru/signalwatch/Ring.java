@@ -10,7 +10,7 @@ public class Ring extends Screen {
     protected void onPause(){showing=false;super.onPause();}
     int shown=-1,correct,kind;
     long cycle;
-    Random random=new Random();
+    LinearLayout puzzleBody;
     String route;
     void refresh(){
         String target=getIntent().getStringExtra("route");
@@ -29,14 +29,26 @@ public class Ring extends Screen {
         boolean locked=getSystemService(android.app.KeyguardManager.class).isKeyguardLocked();
         String label=locked?Texts.pick(this,"Важное сообщение","Important message"):Chats.TEST.equals(route)?Texts.pick(this,"Проверка сигнала","Test alarm"):Chats.display(prefs);
         String caption=Texts.pick(this,"Сигнал ","Alert ")+phase+"   ·   "+plan.minute(phase)+(prefs.getBoolean("test",false)?Texts.pick(this," сек"," sec"):Texts.pick(this," мин"," min"));
+        if(ClockSeries.isClock(route)){
+            label=locked?Texts.pick(this,"Будильник","Alarm"):prefs.getString("title","Caffeine");
+            caption=prefs.getBoolean("countdown",false)?Texts.pick(this,"Время вышло","Time is up"):"";
+        }
         String tip=kind==0?Texts.pick(this,"Заглушить сигнал","Silence this alert"):kind==1?Texts.pick(this,"Дальше — три примера","Next — three math problems"):Texts.pick(this,"Дальше — ввод слов","Next — enter words");
+        if(route.startsWith(ClockEvents.ROUTE+"-")){
+            tip=kind==0?Texts.pick(this,"Свайп глушит только этот сигнал","Swipe silences this ring only"):tip;
+            caption=Texts.pick(this,"Остановить повторы в Caffeine","Stop repeats in Caffeine");
+        }
         if(!locked&& !Lab.active(this))getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         WakeFace face=new WakeFace(this,label,caption,tip,()->{
             if(!valid()){refresh();return;}
             if(kind==0){mute();return;}
             setContentView(sc);
             column.removeAllViews();
-            line("CAFFEINE    /    "+caption,15,mint);
+            sc.scrollTo(0,0);
+            put(column,h2(t(kind==1?"Решите примеры":"Введите слова",kind==1?"Solve the problems":"Enter the words")));
+            gap(column,14);
+            puzzleBody=put(column,new LinearLayout(this));
+            puzzleBody.setOrientation(LinearLayout.VERTICAL);
             if(kind==1)problem(false);else words();
         });
         FrameLayout root=new FrameLayout(this);
@@ -59,8 +71,6 @@ public class Ring extends Screen {
         getIntent().removeExtra("route");refresh();
     }
     void words(){
-        line(Texts.pick(this,"Введите слова","Enter the words"),28,white);
-        line(Texts.pick(this,"В том же порядке, через пробел. Регистр не важен.","Type the words in order, separated by spaces. Capitalization does not matter."),16,gray);
         String target="";
         try(java.io.InputStream in=getAssets().open("words.txt")){
             String[] banks=new String(in.readAllBytes(),"UTF-8").split("\n");
@@ -69,33 +79,22 @@ public class Ring extends Screen {
             target=String.join(" ",list.subList(0,p(this).getInt("words",3)));
         }catch(Exception e){target="кофе";}
         final String sample=target;
-        line(sample,25,mint);
-        EditText answer=new EditText(this);
-        answer.setTextColor(white);answer.setHintTextColor(gray);answer.setHint(Texts.pick(this,"Ваш ответ","Your answer"));
-        answer.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        answer.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-        column.addView(answer);
-        Runnable check=()->{if(Plan.wordsMatch(sample,answer.getText().toString()))mute();else answer.setError(Texts.pick(this,"Проверьте слова и порядок","Check the words and their order"));};
-        button(Texts.pick(this,"Проверить","Check"),true,check);
-        answer.setOnEditorActionListener((v,id,e)->{check.run();return true;});
-        answer.requestFocus();
-        answer.post(()->getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(answer,0));
+        EditText answer=wordPuzzle(puzzleBody,sample);
+        Runnable check=()->{
+            if(Plan.wordsMatch(sample,answer.getText().toString()))mute();
+            else answer.setError(t("Проверьте слова и порядок","Check the words and their order"));
+        };
+        gap(column,18);
+        View rule=new View(this);rule.setBackgroundColor(divider);column.addView(rule,-1,border());
+        gap(column,12);put(column,button(t("Проверить","Check"),1,check));
+        done(answer,check);focus(answer);
     }
     void problem(boolean mistake){
-        while(column.getChildCount()>1)column.removeViewAt(1);
-        line(Texts.pick(this,"Решите примеры","Solve the problems"),26,white);
-        line((mistake?Texts.pick(this,"Попробуйте снова.  ","Try again.  "):"")+Texts.pick(this,"Верно  ","Correct  ")+correct+" / 3",16,gray);
-        int a=3+random.nextInt(7),b=4+random.nextInt(6),c=11+random.nextInt(29);
-        line(a+" × "+b+" + "+c,38,mint);
-        int answer=a*b+c,slot=random.nextInt(4);
-        for(int j=0;j<4;j++){
-            int choice=answer+(j-slot)*3;
-            button(""+choice,false,()->{
-                if(!valid()){refresh();return;}
-                if(choice!=answer){correct=0;problem(true);}
-                else if(++correct==3)mute();
-                else problem(false);
-            });
-        }
+        mathPuzzle(puzzleBody,correct,mistake,ok->{
+            if(!valid()){refresh();return;}
+            if(!ok){correct=0;problem(true);}
+            else if(++correct==3)mute();
+            else problem(false);
+        });
     }
 }

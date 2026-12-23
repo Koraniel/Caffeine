@@ -25,7 +25,7 @@ abstract class Pages extends NativeBase {
     }
     void tryDefaults(){
         String cfg=s("template");Plan plan=new Plan(cfg);
-        if(!plan.notify&&!plan.alarms){toast(t("Включи хотя бы один сигнал","Enable at least one alert"));return;}
+        if(!plan.notify&&!plan.alarms){toast(t("Включите хотя бы один сигнал","Enable at least one alert"));return;}
         if(!canStart(plan))return;
         tab(false);command("test","cfg",cfg);
     }
@@ -40,12 +40,15 @@ abstract class Pages extends NativeBase {
         return k+" "+(english?k==1?"chat":"chats":k%100>=11&&k%100<=14?"чатов":k%10==1?"чат":k%10>=2&&k%10<=4?"чата":"чатов");
     }
     String kindLabel(int i){return i==1?t("Примеры","Math"):t("Слова","Words");}
+    String repeatSuffix(int minutes){
+        return minutes<=0?"":" ↻\u00a0"+minutes+t("\u00a0мин","\u00a0min");
+    }
     String summary(String config){
         Plan p=new Plan(config);
         if(!p.alarms)return p.notify?t("Только уведомление","Notification only"):t("Звук отключён","Sound off");
         StringJoiner times=new StringJoiner(p.times.length==2?t(" и "," and "):" · ");
         for(int x:p.times)times.add(""+x);
-        String min=t(" мин"," min");return times+min+(p.repeat==0?"":" ↻ "+p.repeat+min);
+        return times+t(" мин"," min")+repeatSuffix(p.repeat);
     }
     void eyebrow(LinearLayout l,String text){
         TextView v=flex(l,cut(txt(text.toUpperCase(Locale.ROOT),12,gold,true)));v.setLetterSpacing(.11f);
@@ -91,6 +94,7 @@ abstract class Pages extends NativeBase {
         for(int i=0;i<3;i++)hint.add(iconName(ids[i+1])+" · "+clock(times[i])+"–"+clock(times[i+1]));
         int[] previews={launcher_moon,launcher_sun,launcher_cat};
         for(int i=0;i<ids.length;i++){
+            if(i>0)rule(p.body,thin);
             String id=ids[i];
             LinearLayout end=row();if(id.equals(s("iconMode"))){add(end,mark(),21,21);gap(end,12);}
             if(i==0)add(end,pic(ic_clock,28,gold),28,28);
@@ -98,7 +102,7 @@ abstract class Pages extends NativeBase {
             item(p.body,0,iconName(id),i==0?hint.toString():"",end,()->{up();command("iconMode","mode",id);});
         }
     }
-    String format(int f){return f==0?t("Как на телефоне","System default"):f+t(f==12?" часов":" часа","-hour");}
+    String format(int f){return f==0?t("Как в системе","System default"):f+t(f==12?" часов":" часа","-hour");}
     void formats(){
         Panel p=sheet(t("Формат времени","Time format"));
         for(int f:new int[]{0,24,12})check(p.body,format(f),f==0?"":f==12?"6:00 PM":"18:00",n("format")==f,()->{up();command("format","format",f);});
@@ -106,28 +110,41 @@ abstract class Pages extends NativeBase {
     void preferences(LinearLayout l){
         preferencesList=l;
         LinearLayout top=put(l,row());top.setClipChildren(false);TextView titleView=flex(top,serif(t("Настройки","Settings"),32));
-        titleView.setLetterSpacing(-1.8f/32);add(top,coffee(),78,62);
+        titleView.setTag("settingsTitle");titleView.setLetterSpacing(-1.8f/32);add(top,coffee(),78,62);
         section(l,t("Приложение","App"));
         option(l,ic_globe,t("Язык приложения","App language"),language(s("language")),this::languages);
         option(l,ic_cup,t("Иконка приложения","App icon"),iconName(s("iconMode")),this::icons);
         option(l,ic_clock,t("Формат времени","Time format"),format(n("format")),this::formats);
+        boolean random=ClockDesign.random(this);
+        String clockTitle=t("Случайные часы","Random clocks");
+        item(l,ic_shuffle,clockTitle,random?t("Новые при каждом входе","New on each app open"):t("Текущие часы закреплены","Current designs are fixed"),toggle(random,clockTitle,()->{
+            ClockDesign.setRandom(this,!random);changed(true);
+        }),null);
+        rule(l,thin);
         option(l,ic_people,t("Аккаунты","Accounts"),t("Названия и порядок · ","Names and order · ")+list("accounts").size(),this::accounts);
-        option(l,ic_send,s("botName"),!has("bot")?t("Подключи личного бота","Connect your bot"):has("poll")?s("status"):t("На паузе","Paused"),this::telegram);
+        option(l,ic_send,s("botName"),!has("bot")?t("Подключите личного бота","Connect your bot"):has("poll")?s("status"):t("На паузе","Paused"),this::telegram);
         option(l,ic_moon,t("Работа в фоне","Background activity"),has("poll")?t("Автозапуск после разблокировки","Start after unlock"):t("Наблюдение приостановлено","Monitoring paused"),this::background);
         String photos=t("Фото из Telegram","Telegram photos");
         item(l,ic_cup,photos,has("lab")?t("В демо доступны только кружки","Demo uses cups only"):t("Если фото нет, появится кружка","Show a cup if no photo is available"),toggle(has("importPhotos"),photos,()->command("photoImport","enabled",!has("importPhotos"))),null);
         section(l,t("Напоминания","Reminders"));
-        option(l,ic_calendar,t("График по умолчанию","Default schedule"),hoursLabel(null),()->schedule("",null));
+        option(l,ic_calendar,t("Расписание по умолчанию","Default schedule"),hoursLabel(null),()->schedule("",null));
         option(l,ic_clock,t("Режим по умолчанию","Default alerts"),summary(s("template")),()->mode("template","","","",s("template")));
-        option(l,ic_calc,t("Головоломки","Puzzles"),kindLabel(n("def")),this::puzzles);
-        option(l,ic_bell,t("Громкость будильника","Alarm volume"),s("volume"),null);
+        option(l,ic_puzzle,t("Головоломки","Puzzles"),kindLabel(n("def")),this::puzzles);
         option(l,ic_play,t("Проверить режим","Test default alerts"),t("1 минута = 1 секунда","1 minute = 1 second"),this::tryDefaults);
         if(has("lab"))item(l,ic_send,t("Тестовое сообщение","Test message"),t("Демо без Telegram","Demo without Telegram"),null,this::lab);
         section(l,t("Доступ","Permissions"));
         for(String[] a:new String[][]{{"notify","Уведомления","Notifications"},{"exact","Точные будильники","Exact alarms"},{"full","На заблокированном экране","Lock screen"},{"battery","Без ограничений батареи","Unrestricted battery use"},{"overlay","Поверх других приложений","Display over other apps"}}){
             boolean overlay=a[0].equals("overlay");
             String hint=overlay?t("Автоматически открывать экран будильника","Open the alarm screen automatically"):"";
-            item(l,0,t(a[1],a[2]),hint,has(a[0])?mark():txt(t("Разрешить →","Allow →"),15,cream,false),()->{
+            View access;
+            if(has(a[0]))access=mark();
+            else{
+                LinearLayout grant=row();
+                add(grant,txt(t("Разрешить","Allow"),14,gold,true),-2,-2);gap(grant,6);
+                add(grant,pic(ic_right,18,gold),18,18);
+                access=grant;
+            }
+            item(l,0,t(a[1],a[2]),hint,access,()->{
                     if(overlay)alarmAccess();else command(a[0]);
                 })
                 .setMinimumHeight(dp(66)-border());
@@ -135,6 +152,15 @@ abstract class Pages extends NativeBase {
         }
         item(l,0,t("Статус в шторке","Status notification"),has("channel")?t("Отображается","Visible"):t("Скрыт","Hidden"),null,()->command("channel"));
         gap(l,40);
+        TextView attribution=center(small(l,t("Данные о городах","City data")));
+        attribution.setTextColor(gold);pad(attribution,8,12);
+        tap(attribution,()->{
+            Panel panel=sheet(t("Данные о городах","City data"));
+            copy(panel.body,t("Справочник работает без интернета. Время рассчитывает Android.","The city list works offline. Android calculates local time."));
+            note(panel.body,t("GeoNames · CC BY 4.0. Данные отобраны, дополнены и сжаты. Дополнительные названия из Wikidata · CC0.","GeoNames · CC BY 4.0. Data filtered, enriched and compressed. Additional labels from Wikidata · CC0."));
+            for(String url:new String[]{"https://www.geonames.org/","https://creativecommons.org/licenses/by/4.0/","https://www.wikidata.org/"})
+                option(panel.body,0,url.substring(8),"",()->open(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url))));
+        });
         center(lines(small(l,"Caffeine · "+getStringVersion()),20)).setLetterSpacing(.3f/13);
         gap(l,6);
     }
@@ -144,15 +170,15 @@ abstract class Pages extends NativeBase {
         panel.refresh=()->{
             l.removeAllViews();
             boolean granted=has("overlay");
-            copy(l,t("Когда ты в другом приложении, Caffeine откроет будильник со свайпом. Обычные сообщения останутся уведомлениями.","While you use another app, Caffeine opens the swipe-to-dismiss alarm. Regular messages stay in notifications."));
+            copy(l,t("Когда вы в другом приложении, Caffeine откроет будильник со свайпом. Обычные сообщения останутся уведомлениями.","While you use another app, Caffeine opens the swipe-to-dismiss alarm. Regular messages stay in notifications."));
             gap(l,12);
-            item(l,ic_bell,t("Поверх других приложений","Display over other apps"),granted?t("Разрешено","Allowed"):t("Выбери Caffeine и включи доступ","Choose Caffeine and allow access"),granted?mark():null,()->command("overlay"));
+            item(l,ic_bell,t("Поверх других приложений","Display over other apps"),granted?t("Разрешено","Allowed"):t("Выберите Caffeine и включите доступ","Choose Caffeine and allow access"),granted?mark():null,()->command("overlay"));
             rule(l,divider);
-            item(l,ic_moon,t("На заблокированном экране","Lock screen"),has("full")?t("Разрешено","Allowed"):t("Разреши полноэкранные уведомления","Allow full-screen notifications"),has("full")?mark():null,()->command("full"));
+            item(l,ic_moon,t("На заблокированном экране","Lock screen"),has("full")?t("Разрешено","Allowed"):t("Разрешите полноэкранные уведомления","Allow full-screen notifications"),has("full")?mark():null,()->command("full"));
             if(!granted){
                 gap(l,14);
                 put(l,h3(t("Переключатель недоступен?","Switch disabled?")));
-                note(l,t("Нажми на выключенный переключатель в Android и закрой предупреждение. Открой сведения о приложении → ⋮ → «Разрешить запрещённые настройки». Подтверди действие и вернись сюда, чтобы включить показ поверх приложений.","Tap the disabled switch in Android and close the warning. Open App info → ⋮ → Allow restricted settings. Confirm, then return here to enable Display over other apps."));
+                note(l,t("Нажмите на выключенный переключатель в Android и закройте предупреждение. Откройте сведения о приложении → ⋮ → «Разрешить запрещённые настройки». Подтвердите действие и вернитесь сюда, чтобы включить показ поверх приложений.","Tap the disabled switch in Android and close the warning. Open App info → ⋮ → Allow restricted settings. Confirm, then return here to enable Display over other apps."));
                 btn(l,t("Сведения о приложении","Open app info"),0,()->command("appInfo"));
             }
         };
@@ -171,19 +197,19 @@ abstract class Pages extends NativeBase {
                 btn(l,has("poll")?t("Переподключить","Reconnect"):t("Возобновить","Resume"),0,()->command("reconnect"));
                 if(has("poll"))btn(l,t("Приостановить все чаты","Pause all chats"),0,()->command("pause"));
             }else{
-                copy(l,t("Создай отдельного бота командой /newbot. Включи Secretary Mode в его настройках и введи токен в Caffeine.","Create a dedicated bot with /newbot. Enable Secretary Mode in its settings and enter the token in Caffeine."));
+                copy(l,t("Создайте отдельного бота командой /newbot. Включите Secretary Mode в его настройках и введите токен в Caffeine.","Create a dedicated bot with /newbot. Enable Secretary Mode in its settings and enter the token in Caffeine."));
                 btn(l,t("Открыть @BotFather","Open @BotFather"),0,()->command("botfather"));
                 btn(l,t("Ввести токен","Enter token"),1,()->command("token"));
             }
-            TextView hint=note(l,t("В Telegram выбери «Настройки → Автоматизация чатов» и дай боту доступ к нужным ЛС.","In Telegram, open Settings → Chat Automation and give the bot access to the private chats you choose."));
+            TextView hint=note(l,t("В Telegram выберите «Настройки → Автоматизация чатов» и дайте боту доступ к нужным ЛС.","In Telegram, open Settings → Chat Automation and give the bot access to the private chats you choose."));
             hint.setPadding(dp(3),0,dp(3),dp(has("bot")?1:2));
             if(!list("accounts").isEmpty()){
                 gap(l,11);put(l,h3(t("Новые чаты","New chats")));
-                note(l,t("Чат появится после первого входящего или исходящего сообщения, которое получит бот. Включи наблюдение, чтобы применять режим по умолчанию. Иначе чат появится выключенным.","Chats appear after the bot receives the first incoming or outgoing message. Turn on monitoring to use the default alerts. Otherwise new chats will start with monitoring off."));
+                note(l,t("Чат появится после первого входящего или исходящего сообщения, которое получит бот. Включите наблюдение, чтобы применять режим по умолчанию. Иначе чат появится выключенным.","Chats appear after the bot receives the first incoming or outgoing message. Turn on monitoring to use the default alerts. Otherwise new chats will start with monitoring off."));
             }
             for(JSONObject a:list("accounts")){
                 boolean auto=a.optBoolean("auto");String label=t("Включать наблюдение автоматически","Monitor new chats automatically");
-                gap(l,11);item(cardBody(l),ic_chat,a.optString("name"),label,toggle(auto,label,()->command(auto?"noauto":"auto","owner",a.optString("key"))),null);
+                item(l,ic_chat,a.optString("name"),label,toggle(auto,label,()->command(auto?"noauto":"auto","owner",a.optString("key"))),null);rule(l,thin);
             }
             if(has("bot"))btn(l,t("Забыть бота","Forget bot"),2,()->ask(t("Забыть бота?","Forget bot?"),t("Токен и список чатов будут удалены с устройства.","The bot token and chat list will be removed from this device."),t("Забыть","Forget"),()->command("forget")));
         };p.refresh.run();
@@ -196,20 +222,21 @@ abstract class Pages extends NativeBase {
         LinearLayout l=p.body;
         p.refresh=()->{
             l.removeAllViews();String title=t("Связь во сне","Keep connected during sleep");
-            LinearLayout switches=cardBody(l);item(switches,ic_moon,title,t("До секунды на обработку новых сообщений. Во время ожидания блокировка сна выключена.","Up to one second for new messages. No wake lock while waiting."),toggle(has("cpu"),title,()->command("cpu")),null);
-            rule(switches,divider);item(switches,0,t("Автозапуск","Auto-start"),has("poll")?t("После первой разблокировки","After the first unlock"):t("Пауза","Paused"),null,null);
-            gap(l,11);LinearLayout status=cardBody(l);
-            TextView a=statusRow(status,t("Ответ Telegram","Telegram response"));rule(status,divider);
-            TextView b=statusRow(status,t("С погашенным экраном","Screen off"));rule(status,divider);
+            item(l,ic_moon,title,t("До секунды на обработку новых сообщений. Во время ожидания блокировка сна выключена.","Up to one second for new messages. No wake lock while waiting."),toggle(has("cpu"),title,()->command("cpu")),null);
+            rule(l,divider);item(l,0,t("Автозапуск","Auto-start"),has("poll")?t("После первой разблокировки","After the first unlock"):t("Пауза","Paused"),null,null);
+            rule(l,line);
+            TextView a=statusRow(l,t("Ответ Telegram","Telegram response"));rule(l,divider);
+            TextView b=statusRow(l,t("С погашенным экраном","Screen off"));rule(l,divider);
             String reason=switch(s("reason")){
                 case "update"->t("После обновления","After update");
                 case "sticky"->t("Перезапуск службы","Service restarted");
                 case "boot"->t("После разблокировки","After unlock");
-                default->t("Автозапуск","Auto-start");
+                default->t("Последний запуск службы","Last service start");
             };
-            statusRow(status,reason).setText(stamp("boot"));
+            statusRow(l,reason).setText(data.optLong("boot")==0?t("Нет данных","No data"):stamp("boot"));
+            rule(l,divider);
             bgRefresh=()->{a.setText(stamp("check"));b.setText(stamp("dark"));};bgRefresh.run();
-            note(l,s("warning").isEmpty()?t("Для своевременной доставки разреши приложению работать без ограничений батареи.","For timely delivery, allow unrestricted battery use."):s("warning"));
+            note(l,s("warning").isEmpty()?t("Для своевременной доставки разрешите приложению работать без ограничений батареи.","For timely delivery, allow unrestricted battery use."):s("warning"));
         };p.refresh.run();
     }
     TextView statusRow(LinearLayout l,String title){
@@ -220,31 +247,34 @@ abstract class Pages extends NativeBase {
         note(p.body,t("Входящее запускает настоящий таймер Android. Для ускорения минуты заменены секундами.","An incoming message starts a real Android timer. One second represents one minute."));
         for(JSONObject c:list("chats")){
             String k=c.optString("key");if(!c.optBoolean("on")||k.equals("test"))continue;
-            gap(p.body,11);LinearLayout card=put(p.body,col());card.setBackground(card());pad(card,17,17);
-            put(card,lines(txt(name(c),15,cream,true),21.3f));gap(card,11);LinearLayout r=put(card,row());
+            rule(p.body,divider);LinearLayout sample=put(p.body,col());pad(sample,0,16);
+            put(sample,lines(txt(name(c),15,cream,true),21.3f));gap(sample,11);LinearLayout r=put(sample,row());
             flex(r,button(t("Входящее","Incoming"),1,()->{close();command("fake","key",k);}));gap(r,10);
             flex(r,button(t("Ответить","Reply"),0,()->{close();command("reply","key",k);}));
         }
-        if(p.body.getChildCount()==1)small(p.body,t("Включи чат для теста","Enable a chat to test"));
+        if(p.body.getChildCount()==1)small(p.body,t("Включите чат для теста","Enable a chat to test"));
         p.action(t("Сбросить демо","Reset demo"),0,()->{close();command("resetDemo");});
     }
     void accounts(){
         Panel p=sheet(t("Аккаунты","Accounts"));
         p.refresh=()->{
             p.body.removeAllViews();
-            if(list("accounts").isEmpty())copy(p.body,t("Подключи первый аккаунт Telegram.","Connect your first Telegram account."));
-            else note(p.body,t("Нажми на название, чтобы изменить его. Потяни за полоски справа, чтобы изменить порядок.","Tap a name to edit it. Drag the bars on the right to reorder accounts."));
+            if(list("accounts").isEmpty())copy(p.body,t("Подключите первый аккаунт Telegram.","Connect your first Telegram account."));
+            else note(p.body,t("Нажмите на название, чтобы изменить его. Потяните за полоски справа, чтобы изменить порядок.","Tap a name to edit it. Drag the bars on the right to reorder accounts."));
             LinearLayout rows=put(p.body,col());
+            // Draw separators without adding children to the draggable account list.
+            GradientDrawable div=bg(divider,0);div.setSize(1,border());
+            rows.setDividerDrawable(div);
+            rows.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE|LinearLayout.SHOW_DIVIDER_END);
             for(JSONObject a:list("accounts")){
                 String key=a.optString("key");int count=0;
                 for(JSONObject c:list("chats"))if(c.optString("owner").equals(key))count++;
                 ImageView handle=pic(ic_grip,24,gold);pad(handle,12,12);handle.setTag(48);
-                handle.setContentDescription(t("Перетащи","Drag"));
+                handle.setContentDescription(t("Перетащите","Drag"));
                 int position=rows.getChildCount()+1;
                 LinearLayout r=item(rows,0,a.optString("name"),plural(count),handle,()->renameAccount(a));r.setTag(key);
                 r.addView(txt(""+position,13,grey,true),0,new LinearLayout.LayoutParams(dp(20),-2));
-                r.setBackground(card());r.setMinimumHeight(dp(62));r.setPadding(dp(15),dp(6),dp(5),dp(6));
-                ((LinearLayout.LayoutParams)r.getLayoutParams()).topMargin=dp(11);
+                r.setMinimumHeight(dp(66));r.setPadding(0,dp(6),0,dp(6));
                 handle.setOnTouchListener(new View.OnTouchListener(){
                     float offset;
                     public boolean onTouch(View view,MotionEvent e){
@@ -260,7 +290,7 @@ abstract class Pages extends NativeBase {
                                 break;
                             case MotionEvent.ACTION_CANCEL:case MotionEvent.ACTION_UP:
                                 rows.requestDisallowInterceptTouchEvent(false);
-                                r.setTranslationY(0);r.setElevation(0);r.setBackground(card());
+                                r.setTranslationY(0);r.setElevation(0);r.setBackground(null);
                                 if(e.getActionMasked()==MotionEvent.ACTION_UP){
                                     ArrayList<String> ids=new ArrayList<>();int to=0;
                                     for(int i=0;i<rows.getChildCount();i++){
@@ -289,7 +319,7 @@ abstract class Pages extends NativeBase {
         Panel panel=sheet(title);
         String alias=account.optString("alias");
         EditText edit=field(panel.body,alias,account.optString("name"),false,48);
-        note(panel.body,t("Только в Caffeine. Оставь поле пустым, чтобы использовать имя из Telegram.","Only in Caffeine. Leave blank to use the Telegram name."));
+        note(panel.body,t("Только в Caffeine. Оставьте поле пустым, чтобы использовать имя из Telegram.","Only in Caffeine. Leave blank to use the Telegram name."));
         Runnable save=()->{
             String value=edit.getText().toString().trim();
             up();command("renameAccount","owner",account.optString("key"),"name",value);
@@ -310,13 +340,13 @@ abstract class Pages extends NativeBase {
             };
             focus(e);done(e,save);p.ok(t("Добавить","Add"),save);
         }else if(!has("poll")||!s("botName").startsWith("@")){
-            copy(p.body,t("Сначала подключи бота и дождись связи с Telegram.","Connect your bot first and wait for Telegram to respond."));p.ok(t("Подключение к Telegram","Connect Telegram"),this::telegram);
+            copy(p.body,t("Сначала подключите бота и дождитесь связи с Telegram.","Connect your bot first and wait for Telegram to respond."));p.ok(t("Подключение к Telegram","Connect Telegram"),this::telegram);
         }else{
             int count=list("accounts").size();
-            copy(p.body,t("1. Переключись в Telegram на нужный аккаунт.","1. Switch to the account you want in Telegram."));gap(p.body,11);
-            copy(p.body,t("2. Открой «Настройки → Автоматизация чатов» и подключи бота ","2. Open Settings → Chat Automation and connect the bot ")+s("botName")+".");gap(p.body,11);
-            copy(p.body,t("3. Разреши доступ к нужным личным чатам и сохрани изменения.","3. Grant access to the private chats and save your changes."));
-            note(p.body,t("Когда Telegram подтвердит подключение, аккаунт появится здесь автоматически.","The account will appear here when Telegram confirms the connection."));
+            copy(p.body,t("1. Переключитесь в Telegram на нужный аккаунт.","1. Switch to the account you want in Telegram."));gap(p.body,11);
+            copy(p.body,t("2. Откройте «Настройки → Автоматизация чатов» и подключите бота ","2. Open Settings → Chat Automation and connect the bot ")+s("botName")+".");gap(p.body,11);
+            copy(p.body,t("3. Разрешите доступ к нужным личным чатам и сохраните изменения.","3. Grant access to the private chats and save your changes."));
+            note(p.body,t("Уже подключено? Аккаунт появится после нового сообщения в доступном боту чате или после изменения настроек подключения в Telegram. Список старых чатов не передаётся.","Already connected? Your account will appear after a new message in an allowed chat or a change to the bot connection settings in Telegram. Previous chats are not sent."));
             p.ok(t("Скопировать имя бота","Copy bot username"),()->command("copyBot"));
             p.refresh=()->{if(list("accounts").size()>count)up();};
         }

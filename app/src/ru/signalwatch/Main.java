@@ -12,25 +12,38 @@ import org.json.*;
 import static android.view.Gravity.*;
 import static android.view.ViewGroup.LayoutParams.*;
 import static ru.signalwatch.R.drawable.*;
-public final class Main extends Editors {
+public final class Main extends ClockPage {
     final Map<TextView,Long> timers=new HashMap<>();
     int oldY;
+    SwipeTabs tabs;
+    boolean deferred,onboarding;
+    final TextView[] names=new TextView[3], stars=new TextView[3];
+    final ImageView[] icons=new ImageView[3];
     protected void onCreate(Bundle saved){
         super.onCreate(saved);
-        if(saved!=null){settings=saved.getBoolean("settings");oldY=saved.getInt("scroll");}
+        if(saved!=null){pageIndex=saved.getInt("page");clockMode=saved.getInt("mode",0);oldY=saved.getInt("scroll");}
     }
     protected void onSaveInstanceState(Bundle b){
-        super.onSaveInstanceState(b);b.putBoolean("settings",settings);
+        super.onSaveInstanceState(b);b.putInt("page",pageIndex);b.putInt("mode",clockMode);
         b.putInt("scroll",scroll==null?oldY:scroll.getScrollY());
     }
+    protected void onStart(){
+        super.onStart();
+        if(stack.isEmpty()&&ClockSeries.hasActive(this)){
+            pageIndex=1;clockMode=0;
+            if(scroll!=null)scroll.scrollTo(0,0);
+            oldY=0;
+        }
+    }
     protected void onStop(){
-        super.onStop();
+        finishPanelMotion();super.onStop();
         if(stack.isEmpty()&&page!=null){
-            oldY=scroll.getScrollY();root.removeView(page);preferencesList=null;scroll=null;page=null;timers.clear();clearFoam();data=null;prev="";
+            tabs=null;deferred=false;clearNav();
+            oldY=scroll.getScrollY();root.removeView(page);preferencesList=null;scroll=null;page=null;timers.clear();data=null;prev="";
         }
     }
     public void onBackPressed(){
-        if(!stack.isEmpty())up();else if(settings)tab(false);else finish();
+        if(!stack.isEmpty())up();else if(tabs!=null&&tabs.moving())tabs.select(0);else if(pageIndex!=0)tab(false);else finish();
     }
     void close(){
         super.close();bgPanel=null;bgRefresh=null;
@@ -38,8 +51,48 @@ public final class Main extends Editors {
     void up(){
         super.up();if(!stack.contains(bgPanel)){bgPanel=null;bgRefresh=null;}
     }
-    void tab(boolean value){
-        close();settings=value;oldY=0;if(scroll!=null)scroll.scrollTo(0,0);changed(true);
+    void tab(boolean value){navigate(value?2:0);}
+    void navigate(int tab){goTo(SwipeTabs.route(tab,0));}
+    void openClock(int mode){goTo(SwipeTabs.route(1,mode));}
+    private void goTo(int route){
+        close();
+        if(tabs!=null){tabs.select(route);return;}
+        pageIndex=SwipeTabs.tab(route);
+        if(pageIndex==1)clockMode=route-SwipeTabs.ALARMS;
+        oldY=0;if(scroll!=null)scroll.scrollTo(0,0);changed(true);
+    }
+    void settled(int route,ScrollView selected){
+        pageIndex=SwipeTabs.tab(route);scroll=selected;
+        if(pageIndex==1)bindClock(selected);else releaseClock();
+        if(pageIndex!=0)timers.clear();
+        if(pageIndex!=2)preferencesList=null;
+        if(deferred||(pageIndex==0&&onboarding)){deferred=false;changed(true);}
+    }
+    ScrollView contentPage(int route){
+        int index=SwipeTabs.tab(route);
+        boolean first=index==0&&onboarding;
+        ScrollView sc=new ScrollView(this);
+        sc.setVerticalScrollBarEnabled(false);sc.setFillViewport(first);
+        LinearLayout content=col();sc.addView(content,-1,-2);
+        int side=dp(first?Math.min(30,Math.max(18,width*.06f)):width<=360?13:20);
+        content.setPadding(side,dp(first?8:13),side,first?dp(12):dp(26));
+        if(first)welcome(content);else if(index==2)preferences(content);else if(index==1)sc.setTag(clocks(content,route-SwipeTabs.ALARMS));else dashboard(content);
+        return sc;
+    }
+    void clearNav(){
+        Arrays.fill(names,null);Arrays.fill(stars,null);Arrays.fill(icons,null);
+    }
+    void tintTabs(float position){
+        for(int i=0;i<3;i++){
+            float weight=Math.max(0,1-Math.abs(position-i));
+            int color=(int)colors.evaluate(weight,grey,gold);
+            icons[i].setColorFilter(color);
+            names[i].setTextColor(color);
+            names[i].setTypeface(Typeface.SERIF,weight>.5f?1:0);
+            stars[i].setAlpha(weight);stars[i].setScaleX(weight);stars[i].setScaleY(weight);
+            float offset=-(1-weight)*(stars[i].getMeasuredWidth()+dp(4))*.5f;
+            icons[i].setTranslationX(offset);names[i].setTranslationX(offset);
+        }
     }
     void heartbeat(){
         for(var entry:timers.entrySet()){
@@ -49,10 +102,13 @@ public final class Main extends Editors {
         if(bgRefresh!=null&&stack.peek()==bgPanel)bgRefresh.run();
     }
     void changed(boolean force){
+        if(tabs!=null&&tabs.moving()){deferred=true;return;}
+        tabs=null;clearNav();
         int sy=scroll==null?oldY:scroll.getScrollY();
         timers.clear();preferencesList=null;
         if(page!=null)root.removeView(page);
-        boolean first=!settings&&!has("bot")&&list("chats").isEmpty()&&list("pending").isEmpty();
+        onboarding=!has("bot")&&list("chats").isEmpty()&&list("pending").isEmpty();
+        boolean first=pageIndex==0&&onboarding;
         page=new LinearLayout(this){
             final Paint pen=new Paint();
             protected void onSizeChanged(int w,int h,int a,int b){
@@ -64,27 +120,31 @@ public final class Main extends Editors {
             protected void onDraw(Canvas c){c.drawPaint(pen);}
         };
         page.setOrientation(1);page.setWillNotDraw(false);root.addView(page,0,new FrameLayout.LayoutParams(-1,-1));
-        scroll=flex(page,new ScrollView(this));scroll.setVerticalScrollBarEnabled(false);scroll.setFillViewport(first);
-        LinearLayout content=col();scroll.addView(content,-1,-2);
-        int side=dp(first?Math.min(30,Math.max(18,width*.06f)):width<=360?13:20);
-        content.setPadding(side,dp(first?8:13),side,first?dp(12):dp(26));
-        if(first)welcome(content);else{
-            if(settings)preferences(content);else dashboard(content);
-            LinearLayout nav=put(page,col());pad(nav,width<=360?10:20,0);rule(nav,0xff493326);
-            LinearLayout r=put(nav,row());int margin=width<=360?0:dp(10);r.setPadding(margin,floorDp(6),margin,floorDp(10));
-            for(int i=0;i<2;i++){
-                boolean pref=i==1,active=settings==pref;int color=active?gold:grey;
+        int route=SwipeTabs.route(pageIndex,clockMode);
+        scroll=contentPage(route);
+        if(first)flex(page,scroll);
+        else tabs=flex(page,new SwipeTabs(this,route,scroll));
+        if(!first){
+            LinearLayout nav=put(page,col());pad(nav,6,0);rule(nav,0xff493326);
+            LinearLayout r=put(nav,row());int margin=0;r.setPadding(margin,floorDp(6),margin,floorDp(10));
+            for(int i=0;i<3;i++){
+                int dest=i;boolean pref=i==2,active=pageIndex==i;int color=active?gold:grey;
                 LinearLayout button=flex(r,row());button.setGravity(CENTER);button.setMinimumHeight(floorDp(42));
-                if(active){add(button,txt("✦",12,color,false),-2,-2);gap(button,7);}
-                add(button,pic(pref?ic_gear:ic_chat,22,color),22,22);gap(button,7);
-                TextView name=serif(pref?t("Настройки","Settings"):t("Чаты","Chats"),width<=360?15:17);
+                stars[i]=add(button,txt("✦",12,gold,false),-2,-2);gap(button,4);
+                stars[i].setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                icons[i]=add(button,pic(pref?ic_gear:i==1?ic_clock:ic_chat,20,color),20,20);gap(button,4);
+                TextView name=serif(pref?t("Настройки","Settings"):i==1?t("Часы","Clock"):t("Чаты","Chats"),width<=360?13:15);
                 name.setLetterSpacing(0);name.setTextColor(color);name.setTypeface(Typeface.SERIF,active?1:0);
-                add(button,name,-2,-2);tap(button,()->tab(pref));
+                names[i]=add(button,name,-2,-2);tap(button,()->navigate(dest));
             }
+            r.addOnLayoutChangeListener((v,a,b,c,d,e,f,g,h)->{
+                if(names[0]!=null&&(tabs==null||!tabs.moving()))tintTabs(pageIndex);
+            });
         }
         ScrollView sc=scroll;if(sy>0)sc.post(()->sc.scrollTo(0,sy));
         if(!stack.isEmpty()&&stack.peek().refresh!=null)stack.peek().refresh.run();
         heartbeat();
+        if(pageIndex==1){bindClock(scroll);scroll.post(this::activateClock);}else releaseClock();
     }
     void welcome(LinearLayout l){
         int w=Math.min(width,520);l.setClipChildren(false);l.setClipToPadding(false);
@@ -104,7 +164,7 @@ public final class Main extends Editors {
             View v=new View(this);v.setBackground(d);
             ring.addView(v,new FrameLayout.LayoutParams(dp(size+i*2),dp(size+i*2),CENTER));
         }
-        ImageView art=coffee();art.setTranslationY(-dp(size*.01f));art.setTranslationX(-dp(.5f));
+        View art=coffee();art.setTranslationY(-dp(size*.01f));art.setTranslationX(-dp(.5f));
         ring.addView(art,new FrameLayout.LayoutParams(Math.round((dp(size)-2*border())*1.13f),dp(size)-border()*2,CENTER));
         for(int[] xy:new int[][]{{4,8,18},{87,80,21},{94,18,10},{1,71,9}}){
             TextView star=serif("✦",xy[2]);star.setTextColor(0xffffd498);
@@ -114,17 +174,18 @@ public final class Main extends Editors {
         float sz=Math.min(46,Math.max(34,width*.118f));
         TextView slogan=put(l,center(serif(t("Важное\nне остынет","Remember\nto reply"),sz)));
         slogan.setTranslationY(dp(.5f));slogan.setLetterSpacing(-1.5f/sz);slogan.setLineHeight(scaled(sz*1.05f));
-        gap(l,16);TextView intro=center(txt(t("Выбери чаты в Telegram. Если забудешь ответить, Caffeine напомнит о сообщении.","Choose your Telegram chats. If you forget to reply, Caffeine will remind you."),16,0xffd5bda9,false));
+        gap(l,16);TextView intro=center(txt(t("Выберите чаты в Telegram. Если забудете ответить, Caffeine напомнит о сообщении.","Choose your Telegram chats. If you forget to reply, Caffeine will remind you."),16,0xffd5bda9,false));
         intro.setTranslationY(-dp(1.7f));add(l,lines(intro,23.68f),Math.min(312,(w*88)/100),-2);gap(l,28);flex(l,new Space(this));rule(l,line);
         LinearLayout c=put(l,row());pad(c,4,0);c.setMinimumHeight(dp(58)-border()*2);flex(c,txt(t("Подключить Telegram","Connect Telegram"),17,gold,true));
         add(c,pic(ic_back,22,gold),22,22).setRotation(180);tap(c,this::telegram);rule(l,line);
-        TextView help=put(l,center(txt(t("Как это работает?","How does it work?"),14,0xffd5bda9,false)));help.setMinimumHeight(dp(52));tap(help,this::help);
+        LinearLayout links=put(l,row());TextView clockLink=flex(links,center(txt(t("Часы","Clock"),15,gold,true)));clockLink.setMinimumHeight(dp(52));tap(clockLink,()->navigate(1));
+        TextView help=flex(links,center(txt(t("Как это работает?","How does it work?"),14,0xffd5bda9,false)));help.setMinimumHeight(dp(52));tap(help,this::help);
     }
     void help(){
         Panel p=sheet(t("Как это работает?","How does it work?"));
-        item(p.body,ic_chat,t("Подключи Telegram","Connect Telegram"),t("Создай бота и дай ему доступ только к нужным личным чатам.","Create a bot and give it access only to the private chats you choose."),null,null);
-        item(p.body,ic_clock,t("Выбери время","Choose a schedule"),t("По умолчанию первый сигнал прозвучит через 15 минут, а через 20 минут появится головоломка.","By default, the first alarm sounds after 15 minutes and a puzzle appears after 20 minutes."),null,null);
-        item(p.body,ic_check,t("Останови напоминания","Stop reminders"),t("Ответь в Telegram или отметь в Caffeine, что ответ не нужен. Иначе сигнал повторится через 5 минут.","Reply in Telegram or mark the message as needing no reply in Caffeine. Otherwise the alarm repeats every 5 minutes."),null,null);
+        item(p.body,ic_chat,t("Подключите Telegram","Connect Telegram"),t("Создайте бота и дайте ему доступ только к нужным личным чатам.","Create a bot and give it access only to the private chats you choose."),null,null);
+        item(p.body,ic_clock,t("Настройте напоминания","Choose your alerts"),t("По умолчанию первый сигнал прозвучит через 15 минут, а через 20 минут появится головоломка.","By default, the first alarm sounds after 15 minutes and a puzzle appears after 20 minutes."),null,null);
+        item(p.body,ic_check,t("Остановите напоминания","Stop reminders"),t("Ответьте в Telegram или отметьте в Caffeine, что ответ не нужен. Иначе сигнал повторится через 5 минут.","Reply in Telegram or mark the message as needing no reply in Caffeine. Otherwise the alarm repeats every 5 minutes."),null,null);
         put(p.body,button(t("Настройки и разрешения","Settings and permissions"),0,()->tab(true)));
         TextView link=p.action(t("Подключить Telegram","Connect Telegram"),3,this::telegram);
         link.setMinimumHeight(dp(58));link.setTextSize(2,17);
@@ -139,6 +200,8 @@ public final class Main extends Editors {
         ArrayList<JSONObject> all=list("chats");int count=0,active=0;
         for(JSONObject c:all){if(c.optBoolean("on")&&!c.optString("key").equals("test"))count++;if(c.optLong("id")>0)active++;}
         boolean poll=has("poll");
+        var accounts=list("accounts");
+        boolean waiting=has("bot")&&poll&&has("online")&&accounts.isEmpty()&&all.isEmpty();
         int heroHeight=Math.round(Math.min(183,Math.max(142,width*.46f)));
         FrameLayout hero=put(l,new FrameLayout(this));
         hero.setMinimumHeight(dp(heroHeight));
@@ -147,21 +210,30 @@ public final class Main extends Editors {
         FrameLayout.LayoutParams a=new FrameLayout.LayoutParams(dp(size),dp(heroHeight)-2*border(),RIGHT|CENTER_VERTICAL);a.rightMargin=-dp(usable*.06f);a.topMargin=a.bottomMargin=border();
         hero.addView(coffee(),a);
         LinearLayout header=col();header.setGravity(CENTER_VERTICAL);
-        TextView h=serif(!has("bot")?t("Начнём?","Get started"):!poll?t("Пауза","Paused"):count==0&&all.isEmpty()?t("Добавь чат","Add a chat"):plural(count),Math.max(30,Math.min(43,width*.11f)));
+        boolean addPrompt=has("bot")&&poll&&!waiting&&all.isEmpty();
+        TextView h=serif(!has("bot")?t("Начнём?","Get started"):!poll?t("Пауза","Paused"):waiting?t("Бот онлайн","Bot online"):addPrompt?t("Добавьте\nчат","Add a chat"):plural(count),Math.max(30,Math.min(43,width*.11f)));
         h.setMaxLines(2);
+        if(addPrompt&&!english){
+            float firstWord=h.getPaint().measureText("Добавьте");
+            float available=dp(usable*.47f);
+            if(firstWord>available)h.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,h.getTextSize()*available/firstWord);
+        }
         put(header,h);gap(header,8);
-        TextView hint=lines(txt(!has("bot")?t("Подключи своего бота для важных сообщений.","Connect your bot for important messages."):!poll?t("Приём сообщений остановлен.","Message monitoring paused."):count==0?t("Выбери, чьи сообщения важны.","Choose which chats to monitor."):active==0?t("Нет новых сообщений","No new messages"):t("Без ответа · ","Unanswered · ")+active,14,muted,false),21);
+        TextView hint=lines(txt(!has("bot")?t("Подключите своего бота для важных сообщений.","Connect your bot for important messages."):!poll?t("Приём сообщений остановлен.","Message monitoring paused."):waiting?t("Ждём первое событие из Telegram.","Waiting for the first Telegram update."):count==0?t("Выберите, чьи сообщения важны.","Choose which chats to monitor."):active==0?t("Нет новых сообщений","No new messages"):t("Без ответа · ","Unanswered · ")+active,14,muted,false),21);
         add(header,hint,Math.min(128,(int)(usable*.44)),-2);pad(header,0,14);hint.setTranslationY(-dp(1.3f));
         hero.addView(header,new FrameLayout.LayoutParams(dp(usable*.49f),-2,CENTER_VERTICAL));
         if(!has("bot"))btn(l,t("Подключить Telegram","Connect Telegram"),1,this::telegram);
         else if(!poll)btn(l,t("Возобновить","Resume"),1,()->command("reconnect"));
-        if(!has("lab")&&(!has("notify")||!has("battery")||!has("full")||!has("exact")||poll&&!has("online"))){
-            gap(l,12);String label=poll&&!has("online")?(s("status").isEmpty()?t("Проверь подключение","Check connection"):s("status")):t("Проверить разрешения","Review permissions");
-            TextView notice=put(l,lines(txt(label+" →",14,0xffffe1b8,false),19.88f));pad(notice,15,13);
-            notice.setBackground(bg(0xff422d1f,16));tap(notice,()->tab(true));
+        boolean showNotice=!has("lab")&&(!has("notify")||!has("battery")||!has("full")||!has("exact")||poll&&!has("online"));
+        if(showNotice||active>0){gap(l,12);rule(l,line);}
+        if(showNotice){
+            String label=poll&&!has("online")?(s("status").isEmpty()?t("Проверьте подключение","Check connection"):s("status")):t("Проверить разрешения","Review permissions");
+            LinearLayout notice=put(l,row());
+            flex(notice,txt(label,15,gold,true));gap(notice,12);
+            add(notice,pic(ic_right,18,gold),18,18);
+            pad(notice,0,13);tap(notice,()->tab(true));rule(l,line);
         }
         for(JSONObject c:all)if(c.optLong("id")>0)timer(l,c);
-        var accounts=list("accounts");
         for(JSONObject a1:accounts){
             String owner=a1.optString("key");ArrayList<JSONObject> group=new ArrayList<>();
             for(JSONObject c:all)if(c.optString("owner").equals(owner)&&!c.optString("key").equals("test"))group.add(c);
@@ -191,37 +263,50 @@ public final class Main extends Editors {
                 if(!c.optString("error").isEmpty()&&c.optString("error").matches("(?i).*(ошиб|разреш|восстанов|error|allow|restore).*"))note(l,c.optString("error")).setTextColor(red);
             }
         }
-        for(JSONObject p:list("pending")){
+        var pending=list("pending");
+        if(!pending.isEmpty()&&(!all.isEmpty()||!showNotice)){gap(l,18);rule(l,line);}
+        for(JSONObject p:pending){
             String label="";
             for(JSONObject acc:accounts)if(acc.optString("key").equals(p.optString("owner")))label=acc.optString("name");
             ImageView delete=pic(ic_trash,20,red);pad(delete,12,12);
             tap(delete,()->command("unwait","owner",p.optString("owner"),"target",p.optString("name")));
-            gap(l,18);item(cardBody(l),ic_clock,p.optString("name"),t("Жду первое сообщение · ","Waiting for the first message · ")+label,delete,null);
+            item(l,ic_clock,p.optString("name"),t("Жду первое сообщение · ","Waiting for the first message · ")+label,delete,null);rule(l,thin);
         }
-        if(all.isEmpty()&&list("pending").isEmpty()){
-            gap(l,14);LinearLayout empty=put(l,col());pad(empty,11,24);empty.setBackground(card());
-            add(empty,pic(ic_chat,32,gold),32,32);gap(empty,10);put(empty,center(h3(t("Пока пусто","No chats yet"))));
-            gap(empty,3);center(small(empty,t("Чат можно добавить до первого сообщения.","You can add a chat before the first message.")));
+        if(all.isEmpty()&&pending.isEmpty()&&poll&&has("online")){
+            section(l,t("Чаты Telegram","Telegram chats"));
+            if(waiting){
+                gap(l,14);
+                put(l,h3(t("Аккаунт ещё не найден","Waiting for an account")));
+                note(l,t("После установки бот получает только новые события. Первый обмен сообщениями в доступном боту чате добавит аккаунт и чат автоматически.","A new installation only receives new updates. The first message sent or received in an allowed chat adds the account and chat automatically."));
+                btn(l,t("Как подключить аккаунт","How to connect an account"),0,this::newAccount);
+            }else{
+                for(JSONObject linked:accounts){
+                    item(l,ic_people,linked.optString("name"),t("Аккаунт подключён","Account connected"),mark(),null);
+                    rule(l,thin);
+                }
+                note(l,t("Бот не получает список старых переписок. Чат появится после нового входящего или исходящего сообщения.","Bots do not receive a list of past conversations. Chats appear when a new message is sent or received."));
+                btn(l,t("Добавить чат заранее","Add a chat now"),0,this::addChat);
+            }
         }
     }
     void timer(LinearLayout l,JSONObject c){
-        gap(l,timers.isEmpty()?12:11);LinearLayout card=put(l,col());pad(card,17,17);
-        GradientDrawable active=bg(0xff422d1f,16);active.setStroke(border(),0xff946739);card.setBackground(active);
+        LinearLayout reminder=put(l,col());pad(reminder,0,16);
         String k=c.optString("key");int step=c.optInt("step");
         int kind=step==0?0:new Plan(c.optString("snap")).kind(step);
         boolean quiz=kind>0&&step!=c.optInt("quiet"),ringing=c.optLong("until")>System.currentTimeMillis();
         long next=c.optLong("next");
         int light=0xffffe1b8;
-        LinearLayout top=put(card,row()),info=flex(top,col());
+        LinearLayout top=put(reminder,row()),info=flex(top,col());
         TextView label=cut(h3(name(c)));label.setTextColor(light);put(info,label);
         if(!c.optString("account").isEmpty()){gap(info,3);small(info,c.optString("account"));}
         gap(top,10);add(top,pic(ic_bell,21,light),21,21);
-        gap(card,11);LinearLayout r=put(card,row());
+        gap(reminder,11);LinearLayout r=put(reminder,row());
         flex(r,txt(ringing?t("Звонит будильник","Alarm active"):next>0?t("До сигнала","Next alert in"):t("Последний сигнал","Last alert"),15,light,false));
         TextView counter=lines(txt("",32,light,true),45.44f);counter.setLetterSpacing(-1f/32);counter.setFontFeatureSettings("tnum");
         timers.put(add(r,counter,-2,-2),next>0?next:c.optLong("ends"));
         Runnable confirm=()->command("confirm","key",k,"id",c.optLong("id"));
-        btn(card,quiz?t("Решить · ","Solve · ")+kindLabel(kind):ringing?t("Заглушить","Silence"):t("Подтвердить","Confirm"),1,quiz||ringing?()->command("solve","key",k,"id",c.optLong("id")):confirm);
-        if(k.equals("test"))btn(card,t("Завершить тест","End test"),3,confirm);
+        btn(reminder,quiz?t("Решить · ","Solve · ")+kindLabel(kind):ringing?t("Заглушить","Silence"):t("Подтвердить","Confirm"),1,quiz||ringing?()->command("solve","key",k,"id",c.optLong("id")):confirm);
+        if(k.equals("test"))btn(reminder,t("Завершить тест","End test"),3,confirm);
+        rule(l,line);
     }
 }

@@ -30,6 +30,8 @@ final class Chats {
         return list;
     }
     static String sounding(Context c){
+        String clock=ClockSeries.sounding(c);if(clock!=null)return clock;
+        if(get(c,ClockEvents.ROUTE).getLong("until",0)>System.currentTimeMillis())return ClockEvents.ROUTE;
         for(String k:active(c))if(get(c,k).getLong("until",0)>System.currentTimeMillis())return k;
         return null;
     }
@@ -89,16 +91,21 @@ final class Chats {
         for(String key:keys(c)){
             SharedPreferences d=get(c,key);
             if(d.getLong("owner",0)!=owner)continue;
-            if(on)enable(d,since);
+            if(on){
+                if(!d.contains("on")&&!d.contains("custom"))d.edit().putString("custom",defaultMode(p(c))).apply();
+                enable(d,since);
+            }
             else{
+                Tick.stopBell(key);
                 if(d.contains("id"))clear(c,key,"");
-                d.edit().putBoolean("on",false).apply();
+                if(d.contains("on"))d.edit().putBoolean("on",false).apply();
             }
         }
         p(c).edit().putBoolean("paused:"+owner,!on).commit();
         version++;
     }
     static void drop(Context c,String key){
+        Tick.stopBell(key);
         Set<String> all=keys(c);
         if(!all.remove(key))return;
         SharedPreferences d=get(c,key);
@@ -114,6 +121,7 @@ final class Chats {
         PhotoStore.remove(c,key);d.edit().clear().commit();version++;
     }
     static void forget(Context c){
+        Tick.stopBell(null);
         for(String k:keys(c)){PhotoStore.remove(c,k);get(c,k).edit().clear().commit();}
         get(c,TEST).edit().clear().commit();
         p(c).edit().clear().putBoolean("multi",true).commit();version++;
@@ -153,6 +161,35 @@ final class Chats {
     static String defaultMode(SharedPreferences root){
         return root.getString("template","1|1|5|15:0,20:"+root.getInt("default",1));
     }
+    static class ToneUse {
+        boolean defaults,active;
+        int chats,pending;
+    }
+    private static boolean toneIn(SharedPreferences store,String key,String tone,boolean remove){
+        String old=store.getString(key,""),updated=Plan.withoutTone(old,tone);
+        if(old.equals(updated))return false;
+        if(remove)store.edit().putString(key,updated).apply();
+        return true;
+    }
+    // Read again at confirmation: a pending chat may have been added while the menu was open.
+    static ToneUse toneUse(Context c,String tone,boolean remove){
+        ToneUse use=new ToneUse();
+        SharedPreferences root=p(c);
+        use.defaults=toneIn(root,"template",tone,remove);
+        use.defaults|=toneIn(root,"plan",tone,remove);
+        for(String key:root.getAll().keySet())
+            if(key.startsWith("cfg:")&&toneIn(root,key,tone,remove))use.pending++;
+        Set<String> routes=keys(c);routes.add(TEST);
+        for(String route:routes){
+            SharedPreferences chat=get(c,route);
+            boolean custom=toneIn(chat,"custom",tone,remove);
+            boolean active=toneIn(chat,"snapshot",tone,remove);
+            if(!route.equals(TEST)&&(custom||active))use.chats++;
+            use.active|=active;
+        }
+        if(remove)version++;
+        return use;
+    }
     static void message(Context app,long owner,long peer,String account,String title,long date,long mid,boolean out){
         message(app,owner,peer,account,title,date,mid,out,"");
     }
@@ -187,6 +224,7 @@ final class Chats {
         Rules.Action action=Rules.event(true,d.getLong("peer",0),peer,d.getLong("since",0),date,
             d.getLong("last",0),mid,out,d.contains("id"),false);
         if(action==Rules.Action.IGNORE)return;
+        if(out)Tick.stopBell(key);
         if(action==Rules.Action.CANCEL)clear(app,key,"Ответ в Telegram • повторы сняты");
         if(action==Rules.Action.START){
             boolean allowed=!d.getBoolean("useHours",false)||new Hours(d.getString("hours",Hours.DEFAULT))

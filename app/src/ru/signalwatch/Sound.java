@@ -8,6 +8,7 @@ import static ru.signalwatch.Tick.*;
 public class Sound extends Service {
     static Sound live;
     MediaPlayer player;
+    String playingTone;
     String visible="";
     Handler handler=new Handler(Looper.getMainLooper());
     static void changed(){if(live!=null)live.sync();}
@@ -19,11 +20,12 @@ public class Sound extends Service {
         handler.removeCallbacksAndMessages(null);
         String key=Chats.sounding(this);
         if(key==null){
-            if(player!=null){player.release();player=null;}
+            releasePlayer();
             stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return;
         }
         SharedPreferences d=Chats.get(this,key);
-        int kind=plan(d).kind(d.getInt("phase",1))==0?1:2;
+        Plan mode=plan(d);
+        int kind=mode.kind(d.getInt("phase",1))==0?1:2;
         // Ring also turns the screen on. Avoid racing it with a second, system launch.
         boolean direct=Ring.showing||Dashboard.visible()||android.provider.Settings.canDrawOverlays(this);
         startForeground(2,notice(this,kind,direct));
@@ -43,13 +45,22 @@ public class Sound extends Service {
             if(!Ring.showing&&key.equals(Chats.sounding(this)))startForeground(2,notice(this,kind,false));
         },1200);
         handler.postDelayed(this::sync,Math.max(1,d.getLong("until",0)-System.currentTimeMillis()));
-        if(player==null){
-            try{
-                player=MediaPlayer.create(this,R.raw.siren,alarmAudio,AudioManager.AUDIO_SESSION_ID_GENERATE);
+        // A single service can switch between alarms from different chats.
+        try{
+            if(mode.alarmVolume==0||!mode.alarmTone.equals(playingTone))releasePlayer();
+            if(mode.alarmVolume==0)return;
+            if(player==null){
+                player=Tones.player(this,true,mode.alarmTone,true);
+                if(player==null)throw new IllegalStateException();
+                playingTone=mode.alarmTone;
+                setLevel(player,mode.alarmVolume);
                 player.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);
                 player.setLooping(true);player.start();
-            }catch(RuntimeException e){p(this).edit().putString("log","Ошибка воспроизведения").apply();}
+            }else setLevel(player,mode.alarmVolume);
+        }catch(RuntimeException e){
+            releasePlayer();p(this).edit().putString("log","Ошибка воспроизведения").apply();
         }
     }
-    public void onDestroy(){if(live==this)live=null;handler.removeCallbacksAndMessages(null);if(player!=null)player.release();super.onDestroy();}
+    private void releasePlayer(){if(player!=null){player.release();player=null;}playingTone=null;}
+    public void onDestroy(){if(live==this)live=null;handler.removeCallbacksAndMessages(null);releasePlayer();super.onDestroy();}
 }
